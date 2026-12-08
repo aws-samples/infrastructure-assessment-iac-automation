@@ -2,6 +2,7 @@
 import os
 
 import aws_cdk as cdk
+from cdk_nag import AwsSolutionsChecks
 
 from lib.resource_iac_tool_stack import ResourceIaCStack
 
@@ -24,5 +25,8 @@ ResourceIaCStack(app, "ResourceIaCStack",
 
     # For more information, see https://docs.aws.amazon.com/cdk/latest/guide/environments.html
     )
+
+# Run the cdk-nag AWS Solutions checks on every synth.
+cdk.Validations.of(app).add_plugins(AwsSolutionsChecks(app))
 
 app.synth()
