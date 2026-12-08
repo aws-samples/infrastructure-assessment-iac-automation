@@ -8,6 +8,7 @@ from aws_cdk import (
     # aws_sqs as sqs,
 )
 import aws_cdk as cdk
+from aws_cdk import Validations, Acknowledgment
 
 from constructs import Construct as construct
 
@@ -35,6 +36,7 @@ class ResourceIaCStack(Stack):
 
         ### Creating Lambda Function ##
         lambda_function = lambdaConstructs.lm_func(self, 'lambda-to-process-ct-logs', identifier='ct')
+        lambda_function.lam_func.add_environment("OUTPUT_S3_BUCKET", output_s3_bucket.s3_bucket.bucket_name)
 
         ### Adding S3 event Trigger to Lambda Function ##
         lambda_function.lam_func.add_event_source(lm_event_source.S3EventSource(bucket=trail_s3_bucket.s3_bucket, events=[s3.EventType.OBJECT_CREATED],filters=[s3.NotificationKeyFilter(prefix=f"AWSLogs/{cdk.Aws.ACCOUNT_ID}/CloudTrail/")]))
@@ -43,7 +45,7 @@ class ResourceIaCStack(Stack):
         trail_bucket_arn=trail_s3_bucket.s3_bucket.bucket_arn
         trail_bucket_arn_path=trail_bucket_arn+'/*'
         lambda_function.lam_func.add_to_role_policy(iam.PolicyStatement(
-            actions=['s3:Get*'],
+            actions=['s3:GetObject'],
             effect=iam.Effect.ALLOW,
             resources=[trail_bucket_arn_path]
         )
@@ -74,3 +76,23 @@ class ResourceIaCStack(Stack):
         #quicksight_athena = quickSightConstruct.QuickSight(self, 'operations-iac-qs-athena', identifier='ct')
         #quicksight_athena.node.add_dependency(glue_db)
         #QuickSight setup - ends
+
+        ## cdk-nag acknowledgements (each reviewed; reasons recorded in the template) ##
+        Validations.of(lambda_function.lambda_role).acknowledge(Acknowledgment(
+            id="AwsSolutions::AwsSolutions-IAM5[Resource::<cloudtrails3bucketctiactoolqactevents76B7095E.Arn>/*]",
+            reason="The function reads CloudTrail log objects whose keys are not known in advance. Access is limited to s3:GetObject on objects in the trail bucket only."))
+        Validations.of(lambda_function.lambda_role).acknowledge(Acknowledgment(
+            id="AwsSolutions::AwsSolutions-IAM5[Resource::<outputs3bucketoutputiactoolqafilterdata5B07939A.Arn>/*]",
+            reason="The function writes one filtered object per log file, with generated keys. Access is limited to object-level actions in the output bucket only."))
+        Validations.of(glue_db.glue_role).acknowledge(Acknowledgment(
+            id="AwsSolutions::AwsSolutions-IAM5[Resource::<outputs3bucketoutputiactoolqafilterdata5B07939A.Arn>/AWSLogs/<AWS::AccountId>/CloudTrail/*]",
+            reason="The crawler reads the filtered objects under this account's CloudTrail prefix of the output bucket only."))
+        Validations.of(glue_db.glue_role).acknowledge(Acknowledgment(
+            id="AwsSolutions::AwsSolutions-IAM4[Policy::arn:<AWS::Partition>:iam::aws:policy/service-role/AWSGlueServiceRole]",
+            reason="AWSGlueServiceRole is the AWS documented service role policy for AWS Glue crawlers. S3 data access is granted separately and scoped to the output prefix."))
+        Validations.of(glue_db).acknowledge(Acknowledgment(
+            id="AwsSolutions::AwsSolutions-GL1",
+            reason="Crawler CloudWatch logs contain only crawl run metadata (table and partition names), not the event data."))
+        Validations.of(self).acknowledge(Acknowledgment(
+            id="AwsSolutions::AwsSolutions-IAM4[Policy::arn:<AWS::Partition>:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole]",
+            reason="Applies only to the BucketNotificationsHandler function and role that AWS CDK creates internally to configure S3 event notifications. The solution's own Lambda role does not use managed policies."))
